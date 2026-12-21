@@ -1,168 +1,134 @@
+// Package arbeitszeitrechner berechnet, wann nach einem Arbeitsbeginn
+// bestimmte Arbeitszeit-Ziele (z. B. Standard-Tag, Höchstarbeitszeit)
+// erreicht sind und wie viel Zeit bis dahin noch bleibt.
 package arbeitszeitrechner
 
 import (
 	"errors"
 	"fmt"
-	"io"
-	"os"
+	"strconv"
 	"strings"
 	"time"
 )
 
-// zeitraum represents a period of time with a name and duration.
-type zeitraum struct {
-	name     string
-	duration time.Duration
+// ErrUngueltigeUhrzeit wird zurückgegeben, wenn eine Eingabe keine gültige
+// Uhrzeit ist.
+var ErrUngueltigeUhrzeit = errors.New("ungültige Uhrzeit")
+
+// Uhrzeit ist eine Tageszeit ohne Datum.
+type Uhrzeit struct {
+	Stunde int
+	Minute int
 }
 
-var zeitenraeume = []zeitraum{
-	{
-		name:     "Beginn",
-		duration: 0,
-	},
-	{
-		name:     "Standard-Tag",
-		duration: time.Hour*8 + time.Minute*18,
-	},
-	{
-		name:     "maximale Arbeitszeit",
-		duration: time.Hour*10 + time.Minute*45,
-	},
-}
+// ParseUhrzeit liest eine Uhrzeit. Erlaubt sind "8:12", "08:12", "8.12",
+// "8,12", "812", "0812" sowie nur die Stunde, z. B. "8".
+func ParseUhrzeit(s string) (Uhrzeit, error) {
+	s = strings.TrimSpace(s)
+	fehler := fmt.Errorf("%w: %q (erwartet hh:mm)", ErrUngueltigeUhrzeit, s)
 
-// Zeitpunkt is a struct that represents a specific moment in time.
-type Zeitpunkt struct {
-	beginn time.Time
-	now    time.Time
-	output io.Writer
-}
+	var stunden, minuten string
 
-type option func(*Zeitpunkt) error
-
-// NewArbeitszeitrechner builds a new Arbeitszeitrechner-object with given
-// options or setting it to standard-value if the options are omitted.
-func NewArbeitszeitrechner(opts ...option) (Zeitpunkt, error) {
-	z := Zeitpunkt{
-		now:    time.Now(),
-		output: os.Stdout,
-	}
-
-	for _, opt := range opts {
-		err := opt(&z)
-		if err != nil {
-			return Zeitpunkt{}, err
+	if i := strings.IndexAny(s, ":.,"); i >= 0 {
+		stunden, minuten = s[:i], s[i+1:]
+		if len(stunden) < 1 || len(stunden) > 2 || len(minuten) != 2 {
+			return Uhrzeit{}, fehler
+		}
+	} else {
+		switch len(s) {
+		case 1, 2:
+			stunden, minuten = s, "00"
+		case 3, 4:
+			stunden, minuten = s[:len(s)-2], s[len(s)-2:]
+		default:
+			return Uhrzeit{}, fehler
 		}
 	}
 
-	return z, nil
-}
+	h, okH := ziffern(stunden)
+	m, okM := ziffern(minuten)
 
-// Now sets the current time of a new Arbeitszeitrechner-object to the given
-// time.
-func Now(t time.Time) option {
-	return func(z *Zeitpunkt) error {
-		z.now = t
-
-		return nil
+	if !okH || !okM || h > 23 || m > 59 {
+		return Uhrzeit{}, fehler
 	}
+
+	return Uhrzeit{Stunde: h, Minute: m}, nil
 }
 
-// Output sets the output of a new Arbeitszeitrechner-object to the given output.
-func Output(output io.Writer) option {
-	return func(z *Zeitpunkt) error {
-		if output == nil {
-			return errors.New("nil as io writer")
+// ziffern wandelt einen String, der nur aus Ziffern besteht, in eine Zahl um.
+func ziffern(s string) (int, bool) {
+	if s == "" {
+		return 0, false
+	}
+
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return 0, false
 		}
-
-		z.output = output
-
-		return nil
 	}
+
+	n, err := strconv.Atoi(s)
+
+	return n, err == nil
 }
 
-// TabelleString generates the table string without writing it to an output.
-func (z *Zeitpunkt) TabelleString(checkin string) (string, error) {
-	// string formats for outputting Zeitpunkt objects
-	const (
-		nameFormat          = "%-23s"
-		timeFormat          = "15:04  Mon 02.01.2006"
-		remainingTimeFormat = "%11s"
-	)
+// Beginn liefert den Zeitpunkt des Arbeitsbeginns: die Uhrzeit am Tag von
+// now. Läge dieser Zeitpunkt in der Zukunft, ist der Vortag gemeint.
+func Beginn(now time.Time, u Uhrzeit) time.Time {
+	beginn := time.Date(now.Year(), now.Month(), now.Day(),
+		u.Stunde, u.Minute, 0, 0, now.Location())
 
-	if err := z.setBeginn(checkin); err != nil {
-		return "", err
-	}
-
-	var table strings.Builder
-
-	for _, zr := range zeitenraeume {
-		fmt.Fprintf(&table, nameFormat, zr.name)
-
-		end := z.beginn.Add(zr.duration)
-		table.WriteString(end.Format(timeFormat))
-
-		if end.After(z.now) {
-			fmt.Fprintf(&table,
-				remainingTimeFormat,
-				end.Sub(z.now).Round(time.Minute))
-		}
-
-		table.WriteRune('\n')
-	}
-
-	return table.String(), nil
-}
-
-// Tabelle prints a table of time durations, their end times, and the time
-// remaining until the end time. It writes the table to the given io.Writer.
-func (z *Zeitpunkt) Tabelle(checkin string) error {
-	s, err := z.TabelleString(checkin)
-	if err != nil {
-		return err
-	}
-
-	fmt.Fprint(z.output, s)
-
-	return nil
-}
-
-// Tabelle prints a table of time durations, their end times, and the time
-// remaining until the end time to an io.Writer.
-func Tabelle(checkin string) error {
-	a, err := NewArbeitszeitrechner()
-	if err != nil {
-		panic("internal error")
-	}
-
-	return a.Tabelle(checkin)
-}
-
-// setBeginn sets the beginning time. It parses a string in the format "15:04"
-// and sets the date to the current date. If the beginning time would be in the
-// future, it reduces the date by one day.
-func (z *Zeitpunkt) setBeginn(checkin string) error {
-	checkinTime, err := time.Parse("15:04", checkin)
-	if err != nil {
-		return err
-	}
-
-	beginn := time.Date(
-		z.now.Year(),
-		z.now.Month(),
-		z.now.Day(),
-		checkinTime.Hour(),
-		checkinTime.Minute(),
-		0,
-		0,
-		time.Local)
-
-	// If the computed start time is after the current time, set it to the
-	// previous day
-	if beginn.After(z.now) {
+	if beginn.After(now) {
 		beginn = beginn.AddDate(0, 0, -1)
 	}
 
-	z.beginn = beginn
+	return beginn
+}
 
-	return nil
+// Eintrag ist das Ergebnis für ein Ziel.
+type Eintrag struct {
+	Name     string
+	Ende     time.Time     // Zeitpunkt, an dem das Ziel erreicht ist
+	Rest     time.Duration // verbleibende Zeit, 0 wenn erreicht
+	Erreicht bool
+}
+
+// Berechne liefert für jedes Ziel, wann es ausgehend von beginn erreicht
+// ist und wie viel Zeit zum Zeitpunkt now noch bleibt.
+func Berechne(beginn, now time.Time, ziele []Ziel) []Eintrag {
+	eintraege := make([]Eintrag, 0, len(ziele))
+
+	for _, z := range ziele {
+		e := Eintrag{Name: z.Name, Ende: beginn.Add(z.Gesamt())}
+
+		if e.Ende.After(now) {
+			e.Rest = e.Ende.Sub(now)
+		} else {
+			e.Erreicht = true
+		}
+
+		eintraege = append(eintraege, e)
+	}
+
+	return eintraege
+}
+
+// FormatDauer formatiert eine Dauer als "h:mm h". Angefangene Minuten werden
+// aufgerundet, negative Dauern als "0:00 h" ausgegeben.
+func FormatDauer(d time.Duration) string {
+	if d < 0 {
+		d = 0
+	}
+
+	minuten := int((d + time.Minute - 1) / time.Minute)
+
+	return fmt.Sprintf("%d:%02d h", minuten/60, minuten%60)
+}
+
+var wochentage = [...]string{"So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"}
+
+// FormatZeitpunkt formatiert einen Zeitpunkt als "16:30  Do 23.07.2020"
+// mit deutschem Wochentag.
+func FormatZeitpunkt(t time.Time) string {
+	return t.Format("15:04  ") + wochentage[t.Weekday()] + t.Format(" 02.01.2006")
 }
