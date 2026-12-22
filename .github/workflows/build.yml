@@ -88,7 +88,7 @@ jobs:
             echo "VERSION=dev-${GITHUB_SHA::7}" >> "$GITHUB_ENV"
           fi
 
-      - name: macOS-Programm bauen (Universal: Apple Silicon + Intel)
+      - name: "macOS-Programm bauen (Universal: Apple Silicon + Intel)"
         env:
           CGO_ENABLED: "0"
           GOOS: darwin
