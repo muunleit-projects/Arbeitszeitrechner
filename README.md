@@ -28,6 +28,21 @@ bis dahin noch bleibt. Die Restzeit zählt live jede Minute herunter.
 
 Am besten sieht das Programm in **Windows Terminal** aus (Standard unter Windows 11).
 
+## Download (macOS)
+
+1. Lade auf der Seite [**Releases**](https://github.com/muunleit-projects/Arbeitszeitrechner/releases/latest)
+   die Datei `arbeitszeitrechner-macos-universal.zip` herunter. Sie läuft auf
+   Apple-Silicon- und Intel-Macs.
+2. Entpacke die Zip-Datei (Doppelklick) und verschiebe `arbeitszeitrechner` an einen
+   beliebigen Ort.
+3. Doppelklick startet das Programm im Terminal. Alternativ im Terminal: `./arbeitszeitrechner`
+
+> **Hinweis zu „Apple konnte nicht überprüfen …“:**
+> Das Programm ist nicht bei Apple notariell beglaubigt, daher blockiert macOS den ersten
+> Start. Klicke auf **Fertig**, öffne dann **Systemeinstellungen → Datenschutz & Sicherheit**,
+> scrolle nach unten und klicke bei „arbeitszeitrechner“ auf **Dennoch öffnen**.
+> Oder im Terminal, im Ordner der Datei: `xattr -d com.apple.quarantine arbeitszeitrechner`
+
 ## Bedienung
 
 Die Uhrzeit kann flexibel eingegeben werden: `8:12`, `08:12`, `8.12`, `8,12`, `812`
@@ -44,10 +59,11 @@ oder nur `8` (= 8:00). Liegt die Uhrzeit in der Zukunft, ist der Vortag gemeint
 ## Einstellungen
 
 Beim ersten Start wird eine Konfigurationsdatei angelegt. Der Pfad steht unten im
-Programm, unter Windows ist das:
+Programm:
 
 ```
-%AppData%\Arbeitszeitrechner\config.json
+Windows: %AppData%\Arbeitszeitrechner\config.json
+macOS:   ~/Library/Application Support/Arbeitszeitrechner/config.json
 ```
 
 Standardinhalt:
@@ -74,6 +90,7 @@ make test      # go vet + Tests
 make lint      # staticcheck
 make run       # Programm starten
 make windows   # Windows-.exe-Dateien nach bin/ bauen (ohne Icon)
+make macos     # macOS-Universal-Programm nach bin/ bauen (nur auf einem Mac)
 ```
 
 ## Neue Version veröffentlichen
@@ -83,7 +100,7 @@ git tag v1.0.0
 git push origin v1.0.0
 ```
 
-GitHub Actions testet den Code (Linux und Windows), baut die `.exe`-Dateien mit Icon
-und Versionsinfo und legt sie in einem neuen Release ab. Bei jedem normalen Push
-wird ebenfalls getestet und gebaut; die `.exe`-Dateien liegen dann als Artefakt am
+GitHub Actions testet den Code (Linux, Windows und macOS), baut die `.exe`-Dateien mit
+Icon und Versionsinfo sowie das macOS-Programm und legt sie in einem neuen Release ab.
+Bei jedem normalen Push wird ebenfalls getestet und gebaut; die Programme liegen dann als Artefakt am
 jeweiligen Workflow-Lauf.
