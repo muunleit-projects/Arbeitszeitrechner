@@ -16,8 +16,21 @@ jobs:
   test:
     strategy:
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+      - run: go vet ./...
+      - run: go test ./...
+
+  # Läuft mit, blockiert aber kein Release: macOS-Runner sind bei GitHub
+  # zeitweise knapp und werden dann gar nicht erst gestartet.
+  test-macos:
+    runs-on: macos-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -71,9 +84,12 @@ jobs:
           name: windows
           path: dist/
 
+  # Wird auf Linux gebaut, damit das Release nicht von macOS-Runnern abhängt.
+  # Den arm64-Teil signiert der Go-Linker selbst (ad hoc), wie Apple Silicon es
+  # verlangt; der Intel-Teil braucht keine Signatur.
   build-macos:
     needs: test
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -88,6 +104,15 @@ jobs:
             echo "VERSION=dev-${GITHUB_SHA::7}" >> "$GITHUB_ENV"
           fi
 
+      - name: llvm-lipo bereitstellen
+        run: |
+          lipo=$(command -v llvm-lipo || ls /usr/bin/llvm-lipo-* 2>/dev/null | sort -V | tail -1 || true)
+          if [[ -z "$lipo" ]]; then
+            sudo apt-get update -q && sudo apt-get install -y -q llvm
+            lipo=$(command -v llvm-lipo || ls /usr/bin/llvm-lipo-* | sort -V | tail -1)
+          fi
+          echo "LIPO=$lipo" >> "$GITHUB_ENV"
+
       - name: "macOS-Programm bauen (Universal: Apple Silicon + Intel)"
         env:
           CGO_ENABLED: "0"
@@ -99,11 +124,10 @@ jobs:
               -ldflags="-s -w -X main.version=$VERSION" \
               -o "build/arbeitszeitrechner-$arch" ./cmd
           done
-          lipo -create -output build/arbeitszeitrechner \
+          "$LIPO" -create -output build/arbeitszeitrechner \
             build/arbeitszeitrechner-amd64 build/arbeitszeitrechner-arm64
-          codesign --force --sign - build/arbeitszeitrechner
-          lipo -info build/arbeitszeitrechner
-          ./build/arbeitszeitrechner -version
+          "$LIPO" -info build/arbeitszeitrechner
+          chmod +x build/arbeitszeitrechner
           cd build && zip ../dist/arbeitszeitrechner-macos-universal.zip arbeitszeitrechner
 
       - uses: actions/upload-artifact@v7
